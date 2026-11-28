@@ -9,4 +9,4 @@ Each phase document describes the components used, how to run them and the struc
 - [Data sources](docs/data/sources.md)
 - [Phase I - Data source access](docs/phase1.md)
 - [Docker Compose infrastructure](docs/docker/docker-compose.md)
-- [NiFi flow: python_hdfs](docs/nifi_flows/python_hdfs.md)
+- [NiFi flow: py_hdfs_kafka](docs/nifi_flows/py_hdfs_kafka.md)
