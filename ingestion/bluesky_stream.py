@@ -2,18 +2,17 @@
 Bluesky Jetstream - real-time data research (phase I).
 
 Connects to the public Jetstream WebSocket (no keys required), receives events
-and prints a short overview. Stores raw messages in a JSONL file for analysis.
+and prints raw JSON messages to stdout. Also stores them in a JSONL file.
 
 Running:
     python ingestion/bluesky_stream.py                 # 50 messages, posts only
     python ingestion/bluesky_stream.py --limit 200
-    python ingestion/bluesky_stream.py --all           # all event types (likes, follows, ...)
+    python ingestion/bluesky_stream.py --all           # all event types
 """
 
 import argparse
 import asyncio
 import json
-from collections import Counter
 from pathlib import Path
 
 import websockets
@@ -29,46 +28,16 @@ def build_url(collections):
     return f"{JETSTREAM_URL}?{query}"
 
 
-def summarize(event):
-    """A short, readable description of a single event."""
-    kind = event.get("kind")
-    if kind != "commit":
-        return f"[{kind}] did={event.get('did')}"
-
-    commit = event["commit"]
-    collection = commit.get("collection")
-    op = commit.get("operation")
-    record = commit.get("record") or {}
-
-    if collection == "app.bsky.feed.post" and op == "create":
-        text = record.get("text", "").replace("\n", " ")[:100]
-        langs = ",".join(record.get("langs", []) or [])
-        return f"[post] ({langs}) {text}"
-    return f"[{collection}] {op}"
-
-
 async def stream(limit, collections, out_path):
     url = build_url(collections)
-    print(f"Connecting to: {url}\n")
-
-    counts = Counter()
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     async with websockets.connect(url) as ws:
         with out_path.open("w", encoding="utf-8") as f:
             for _ in range(limit):
                 raw = await ws.recv(decode=True)
-                event = json.loads(raw)
                 f.write(raw + "\n")
-
-                commit = event.get("commit", {})
-                counts[(event.get("kind"), commit.get("collection"), commit.get("operation"))] += 1
-                print(summarize(event))
-
-    print(f"\nSaved {limit} messages to {out_path}")
-    print("\nOverview by type (kind, collection, operation):")
-    for key, n in counts.most_common():
-        print(f"  {n:4d}  {key}")
+                print(raw)  # <-- OVO je jedina stvar koja ide u NiFi
 
 
 def main():

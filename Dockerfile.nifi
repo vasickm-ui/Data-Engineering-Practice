@@ -9,3 +9,22 @@ RUN curl -fSL https://repo.maven.apache.org/maven2/org/apache/nifi/nifi-hadoop-l
     && chown nifi:nifi /opt/nifi/nifi-current/lib/nifi-hadoop-libraries-nar-2.4.0.nar /opt/nifi/nifi-current/lib/nifi-hadoop-nar-2.4.0.nar
 
 USER nifi
+FROM apache/nifi:2.4.0
+
+USER root
+
+# Instalacija Pythona i pip-a
+RUN apt-get update && \
+    apt-get install -y python3 python3-pip && \
+    rm -rf /var/lib/apt/lists/*
+
+# Instalacija websockets biblioteke
+RUN pip3 install websockets --break-system-packages
+
+RUN curl -fSL https://repo.maven.apache.org/maven2/org/apache/nifi/nifi-hadoop-libraries-nar/2.4.0/nifi-hadoop-libraries-nar-2.4.0.nar \
+    -o /opt/nifi/nifi-current/lib/nifi-hadoop-libraries-nar-2.4.0.nar \
+    && curl -fSL https://repo.maven.apache.org/maven2/org/apache/nifi/nifi-hadoop-nar/2.4.0/nifi-hadoop-nar-2.4.0.nar \
+    -o /opt/nifi/nifi-current/lib/nifi-hadoop-nar-2.4.0.nar \
+    && chown nifi:nifi /opt/nifi/nifi-current/lib/nifi-hadoop-libraries-nar-2.4.0.nar /opt/nifi/nifi-current/lib/nifi-hadoop-nar-2.4.0.nar
+
+USER nifi
