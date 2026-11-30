@@ -81,6 +81,50 @@ services:
     networks:
       - data_pipeline
 
+  spark-master:
+    image: bde2020/spark-master:3.0.1-hadoop3.2
+    container_name: bluesky-spark-master
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    environment:
+      - INIT_DAEMON_STEP=setup_spark
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+    networks:
+      - data_pipeline
+    depends_on:
+      - namenode
+
+  spark-worker:
+    image: bde2020/spark-worker:3.0.1-hadoop3.2
+    container_name: bluesky-spark-worker
+    restart: unless-stopped
+    environment:
+      - SPARK_MASTER=spark://spark-master:7077
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+    ports:
+      - "8081:8081"
+    networks:
+      - data_pipeline
+    depends_on:
+      - spark-master
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: bluesky-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: spark_user
+      POSTGRES_PASSWORD: spark_password
+      POSTGRES_DB: bluesky_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - data_pipeline
+
 volumes:
   namenode_data:
   datanode_data:
@@ -90,6 +134,7 @@ volumes:
   nifi_flowfile:
   nifi_content:
   nifi_provenance:
+  postgres_data:
 
 networks:
   data_pipeline:
