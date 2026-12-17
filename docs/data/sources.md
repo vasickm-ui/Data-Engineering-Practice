@@ -7,13 +7,22 @@
 - **Content:** posts, likes, reposts, follows and blocks from the Bluesky social network
 - **Filtering:** the `wantedCollections` query parameter selects event types (e.g. `app.bsky.feed.post`)
 
+## Bluesky public API
+
+- **Endpoint:** `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed`
+- **Type:** public HTTP REST API, JSON responses, no API keys required
+- **Content:** the latest posts of one user (`actor`, given as a handle or DID)
+
 ## `ingestion/bluesky_stream.py`
 
-Connects to Jetstream, receives a set number of events (posts only by default, all types with `--all`), prints each raw JSON message to stdout (one per line, read by NiFi) and also saves them to a JSONL file in `samples/`.
+A small Flask HTTP server that forwards requests to the Bluesky public API. A `GET` request to `/fetch/<actor>` calls `getAuthorFeed` for that user and returns the API response unchanged, as JSON. The server listens on port 8000.
 
 ```
-python ingestion/bluesky_stream.py --limit 200
+python ingestion/bluesky_stream.py
+curl http://localhost:8000/fetch/bsky.app
 ```
+
+Requires the `flask` and `requests` Python libraries.
 
 ## Input data schema
 
