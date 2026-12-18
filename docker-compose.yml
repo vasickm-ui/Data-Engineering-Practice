@@ -42,6 +42,7 @@ services:
     restart: unless-stopped
     ports:
       - "8443:8443"
+      - "8001:8000"
     environment:
       NIFI_WEB_HTTPS_PORT: "8443"
       SINGLE_USER_CREDENTIALS_USERNAME: ${NIFI_USERNAME:?Set NIFI_USERNAME in .env}
