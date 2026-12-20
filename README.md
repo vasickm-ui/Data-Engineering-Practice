@@ -10,4 +10,4 @@ Each phase document describes the components used, how to run them and the struc
 - [Phase I - Data source access](docs/phase1.md)
 - [Docker Compose infrastructure](docs/docker/docker-compose.md)
 - [NiFi flows](docs/nifi_flows/nifi_flows.md)
-- [Spark job: clean_data](docs/spark_jobs/clean_data.md)
+- [Spark jobs](docs/spark_jobs/spark_jobs.md)
