@@ -1,16 +1,46 @@
 # -*- coding: utf-8 -*-
+import argparse
+import sys
+from datetime import date, datetime, timedelta
+
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import col, coalesce, lit
+from pyspark.sql.utils import AnalysisException
 
 BRONZE_PATH = "hdfs://namenode:9000/data/bluesky/jetstream/bronze"
 SILVER_PATH = "hdfs://namenode:9000/data/bluesky/jetstream/silver/posts"
 
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Filter Jetstream commit events from bronze to silver for one day")
+    parser.add_argument(
+        "--date",
+        default=(date.today() - timedelta(days=1)).isoformat(),
+        help="day to process, YYYY-MM-DD (default: yesterday)"
+    )
+    args = parser.parse_args()
+    try:
+        datetime.strptime(args.date, "%Y-%m-%d")
+    except ValueError:
+        parser.error("--date must be in YYYY-MM-DD format, got %s" % args.date)
+    return args
+
+
+args = parse_args()
+bronze_day = "%s/dt=%s" % (BRONZE_PATH, args.date)
+
 spark = SparkSession.builder \
-    .appName("BlueskyFilterCommit") \
+    .appName("BlueskyFilterCommit-%s" % args.date) \
     .master("spark://spark-master:7077") \
+    .config("spark.sql.sources.partitionOverwriteMode", "dynamic") \
     .getOrCreate()
 
-df = spark.read.option("recursiveFileLookup", "true").json(BRONZE_PATH)
+try:
+    df = spark.read.json(bronze_day)
+except AnalysisException:
+    print("=== No bronze data for %s at %s ===" % (args.date, bronze_day))
+    spark.stop()
+    sys.exit(1)
 
 posts = df.filter(
     (col("kind") == "commit") &
@@ -28,10 +58,12 @@ cleaned = posts.select(
     col("commit.record.createdAt").alias("created_at"),
     (col("time_us") / 1000000).cast("timestamp").alias("event_time"),
     col("time_us")
-).dropDuplicates(["user_did", "rkey"])
+).dropDuplicates(["user_did", "rkey"]) \
+ .withColumn("dt", lit(args.date))
 
-cleaned.write.mode("overwrite").parquet(SILVER_PATH)
+cleaned.write.mode("overwrite").partitionBy("dt").parquet(SILVER_PATH)
 
-print("=== Cleaned posts written to silver: %d ===" % spark.read.parquet(SILVER_PATH).count())
+written = spark.read.parquet("%s/dt=%s" % (SILVER_PATH, args.date)).count()
+print("=== %s: %d cleaned posts written to %s/dt=%s ===" % (args.date, written, SILVER_PATH, args.date))
 
 spark.stop()

@@ -10,10 +10,17 @@ The `spark_jobs` folder is mounted into the Spark containers as `/spark_jobs`. J
 
 ## filter_commit.py
 
-Reads the raw events, keeps only new posts with text and writes them as a flat table.
+Processes one day at a time. Reads the raw events of that day, keeps only new posts with text and writes them as a flat table.
 
-- Input: `/data/bluesky/jetstream/bronze` (JSON, all subfolders are read)
-- Output: `/data/bluesky/jetstream/silver/posts` (Parquet, overwritten on every run)
+- Input: `/data/bluesky/jetstream/bronze/dt=YYYY-MM-DD` (JSON)
+- Output: `/data/bluesky/jetstream/silver/posts/dt=YYYY-MM-DD` (Parquet)
+- Argument: `--date YYYY-MM-DD`, the day to process. Defaults to yesterday, the last complete day.
+
+The NiFi `PutHDFS` processor has to write bronze files into daily folders, with Directory set to `/data/bluesky/jetstream/bronze/dt=${now():format('yyyy-MM-dd')}`. If the folder for the given date does not exist, the job stops with an error message.
+
+### Protection against duplicates
+
+The silver layer is partitioned by day (`dt` column, one folder per day). The job uses dynamic partition overwrite (`spark.sql.sources.partitionOverwriteMode=dynamic`), so a run replaces only the folder of the processed day and leaves other days untouched. Running the job twice for the same date gives the same result, with no duplicated rows.
 
 Filters, all of which must be true:
 
@@ -22,7 +29,7 @@ Filters, all of which must be true:
 - `commit.collection` is `app.bsky.feed.post`, so likes, follows and other records are dropped
 - `commit.record.text` is not null and not empty
 
-Duplicate posts (same `user_did` and `rkey`) are removed.
+Duplicate posts within the day (same `user_did` and `rkey`) are removed.
 
 Output schema:
 
@@ -35,6 +42,7 @@ Output schema:
 | `created_at` | `commit.record.createdAt` | string | creation time set by the client |
 | `event_time` | `time_us` | timestamp | time the event reached Jetstream |
 | `time_us` | `time_us` | long | same time in microseconds |
+| `dt` | `--date` argument | string | processed day, used as the partition folder |
 
 ## aggregate_posts_by_language.py
 
@@ -61,7 +69,7 @@ HDFS keeps the result as part of the data lake. PostgreSQL serves it to the visu
 Run the jobs in order:
 
 ```
-docker exec -it bluesky-spark-master /spark/bin/spark-submit /spark_jobs/filter_commit.py
+docker exec -it bluesky-spark-master /spark/bin/spark-submit /spark_jobs/filter_commit.py --date 2026-12-21
 docker exec -it bluesky-spark-master /spark/bin/spark-submit --packages org.postgresql:postgresql:42.7.3 /spark_jobs/aggregate_posts_by_language.py
 ```
 
