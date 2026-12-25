@@ -4,7 +4,7 @@ Batch jobs that process the Jetstream data written to HDFS by the NiFi `jetstrea
 
 - bronze: raw Jetstream events (JSONL), written by NiFi
 - silver: cleaned posts (Parquet), written by `filter_commit.py`
-- gold: aggregated results (Parquet and PostgreSQL), written by `aggregate_posts_by_language.py`
+- gold: aggregated results (Parquet and PostgreSQL), written by `aggregate_posts_by_language.py` and `content_mix_by_language.py`
 
 The `spark_jobs` folder is mounted into the Spark containers as `/spark_jobs`. Jobs run on the cluster at `spark://spark-master:7077`.
 
@@ -94,13 +94,44 @@ Output schema:
 
 HDFS keeps the result as part of the data lake. PostgreSQL serves it to the visualization tools in phase V.
 
+## content_mix_by_language.py
+
+Shows what kind of content is posted in each language: how many posts are originals, replies or quotes, and how many of them carry an image, a video or a link.
+
+- Input: `/data/bluesky/jetstream/silver/posts` (columns `language`, `post_type`, `media_type`)
+- Output: `/data/bluesky/jetstream/gold/content_mix_by_language` (Parquet) and the PostgreSQL table `content_mix_by_language`. Both are overwritten on every run.
+
+The job works in three steps:
+
+1. `groupBy("language", "post_type")` with `pivot("media_type")` turns the media types from rows into columns, so each (language, post type) pair is one row. The pivot values are listed in the code, which saves Spark an extra pass over the data to find them.
+2. `rollup("language", "post_type")` on the pivoted result adds subtotal rows: one per language for all post types, and one grand total row. Spark does not allow `pivot` after `rollup`, which is why the pivot comes first.
+3. Rollup marks subtotal rows with null in the grouped column. `grouping()` returns 1 for those rows, and they get the label `all` instead of null.
+
+Output schema:
+
+| Column | Type | Description |
+|---|---|---|
+| `language` | string | language tag, `all` in the grand total row |
+| `post_type` | string | `original`, `reply`, `quote`, or `all` in subtotal rows |
+| `image` | long | posts with an image or gallery |
+| `video` | long | posts with a video |
+| `link` | long | posts with a link card |
+| `none` | long | posts without media |
+| `total` | long | sum of the four media columns |
+| `media_pct` | double | share of posts with any media, in percent |
+
+When querying, filter on `post_type` and `language` to avoid counting the same posts twice. For example, `WHERE post_type = 'all' AND language <> 'all'` gives one row per language, and `WHERE language = 'all' AND post_type = 'all'` gives the grand total.
+
+Results for 2026-12-18: 253 rows. 29.4% of all posts carry media. Japanese posts are replies in 26.5% of cases, while German and Dutch posts are replies in about 67%. Posts without a language tag carry media in 62.8% of cases, more than any tagged language.
+
 ## Running
 
-Run the jobs in order:
+Run the jobs in order. The gold jobs only read silver, so they can run in any order after `filter_commit.py`:
 
 ```
 docker exec -it bluesky-spark-master /spark/bin/spark-submit /spark_jobs/filter_commit.py --date 2026-12-21
 docker exec -it bluesky-spark-master /spark/bin/spark-submit --packages org.postgresql:postgresql:42.7.3 /spark_jobs/aggregate_posts_by_language.py
+docker exec -it bluesky-spark-master /spark/bin/spark-submit --packages org.postgresql:postgresql:42.7.3 /spark_jobs/content_mix_by_language.py
 ```
 
 `--packages` downloads the PostgreSQL JDBC driver on the first run, so the container needs internet access.
