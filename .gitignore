@@ -17,4 +17,7 @@ __pycache__/
 *.log
 samples/
 
+# Personal interview preparation notes
+interview/
+
 nifi-localhost.cer

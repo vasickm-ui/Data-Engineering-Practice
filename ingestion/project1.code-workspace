@@ -1,0 +1,18 @@
+{
+	"folders": [
+		{
+			"path": ".."
+		}
+	],
+	"settings": {
+		"editor.renderWhitespace": "none",
+		"editor.guides.indentation": true,
+		"editor.renderLineHighlight": "none",
+		"editor.renderLineHighlightOnlyWhenFocus": false,
+		"workbench.tree.renderIndentGuides": "none",
+		"pythonIndent.useTabOnHangingIndent": false,
+		"files.associations": {
+			"iosfwd": "cpp"
+		}
+	}
+}

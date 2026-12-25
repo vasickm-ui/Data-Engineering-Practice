@@ -8,6 +8,8 @@ The task requires a minimal Docker infrastructure with HDFS or MinIO for storage
 - Kafka: `kafka` service (KRaft mode, no Zookeeper)
 - NiFi: `nifi` service (version 2.4.0 with Hadoop extensions)
 
+Spark (`spark-master`, `spark-worker`) runs the batch jobs, PostgreSQL (`postgres`) holds the gold tables and Superset (`superset`) visualizes them.
+
 ## Network
 
 All services share the `data_pipeline` bridge network, so inside the network they reach each other by service name (for example, NiFi reaches HDFS at `namenode:9000`).
@@ -62,9 +64,27 @@ Other settings:
 - `*_REPLICATION_FACTOR: 1` and `MIN_ISR: 1` are required with a single broker, since the defaults expect three.
 - `KAFKA_NUM_PARTITIONS: 1` sets the default partition count for new topics.
 
+### superset
+
+Visualization layer, reading the gold tables from PostgreSQL. Built from [Dockerfile.superset](../../Dockerfile.superset), which starts from `apache/superset:4.1.2` and adds the `psycopg2-binary` PostgreSQL driver.
+
+- Port 8088: UI at `http://localhost:8088`.
+- `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_USERNAME` and `SUPERSET_ADMIN_PASSWORD` are read from `.env`. The secret key signs sessions and encrypts stored database passwords, so it must not change once connections are saved.
+- On every start, [superset-init.sh](../../infrastructure/superset/superset-init.sh) migrates the metadata database, creates the admin user if it does not exist and then starts the web server.
+- Superset's own metadata (users, connections, charts, dashboards) is kept in SQLite in the `superset_home` volume.
+
+The connection to the gold data is added once after the first start:
+
+```
+docker exec bluesky-superset superset set-database-uri -d bluesky_db -u "postgresql+psycopg2://spark_user:spark_password@postgres:5432/bluesky_db"
+```
+
+It can also be added from the UI under Settings, Database Connections, with host `postgres`, port `5432` and database `bluesky_db`.
+
 ## Known issues
 
 1. Kafka has no volume, so topics and messages are lost when the container is recreated (`docker compose down`). Adding `kafka_data:/var/lib/kafka/data` fixes this.
 2. The `apache/kafka:latest` image is not pinned and can change on the next pull. A fixed version such as `apache/kafka:3.9.1` is safer.
 3. NiFi has no `depends_on` for `namenode` and `kafka`, so flows may report errors if NiFi starts first.
 4. The `./raw` mount is only needed for the local file flow, since Bluesky data arrives over WebSocket.
+5. After the laptop has been running for a long time with sleep in between, Docker's internal DNS (`127.0.0.11`) can start failing intermittently. Spark jobs then stop with `UnknownHostException: namenode`, while lookups from a shell inside the container still work. Restarting Docker Desktop fixes it; all services have `restart: unless-stopped` and come back on their own.
