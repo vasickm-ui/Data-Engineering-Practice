@@ -39,10 +39,40 @@ Output schema:
 | `rkey` | `commit.rkey` | string | post key, unique per author |
 | `text` | `commit.record.text` | string | post text |
 | `language` | `commit.record.langs[0]` | string | first language tag, `unknown` if missing |
-| `created_at` | `commit.record.createdAt` | string | creation time set by the client |
+| `created_at` | `commit.record.createdAt` | string | creation time set by the client, as received |
+| `created_ts` | `commit.record.createdAt` | timestamp | the same time parsed into a timestamp |
 | `event_time` | `time_us` | timestamp | time the event reached Jetstream |
 | `time_us` | `time_us` | long | same time in microseconds |
-| `dt` | `--date` argument | string | processed day, used as the partition folder |
+| `post_type` | `reply`, `embed.$type` | string | `reply`, `quote` or `original` (see below) |
+| `media_type` | `embed.$type`, `embed.media.$type` | string | `image`, `video`, `link` or `none` (see below) |
+| `reply_root_did` | `reply.root.uri` | string | author of the first post in the thread, null if not a reply |
+| `reply_root_rkey` | `reply.root.uri` | string | key of the first post in the thread |
+| `reply_parent_did` | `reply.parent.uri` | string | author of the post being answered directly |
+| `reply_parent_rkey` | `reply.parent.uri` | string | key of the post being answered directly |
+| `dt` | `--date` argument | date | processed day, used as the partition folder |
+
+### Post type and media type
+
+`post_type` is decided in this order:
+
+1. `reply` if the post has `reply.root`, meaning it answers another post
+2. `quote` if the embed is `app.bsky.embed.record` or `app.bsky.embed.recordWithMedia`, meaning it quotes another post
+3. `original` otherwise
+
+`media_type` comes from the embed type. For `recordWithMedia` (a quoted post with an attached image, video or link) the type is read one level deeper, from `embed.media.$type`.
+
+| Embed type | `media_type` |
+|---|---|
+| `app.bsky.embed.images`, `app.bsky.embed.gallery` | `image` |
+| `app.bsky.embed.video` | `video` |
+| `app.bsky.embed.external` (link card) | `link` |
+| no embed, or `app.bsky.embed.record` only | `none` |
+
+Post references have the form `at://<did>/app.bsky.feed.post/<rkey>`. The DID and rkey are taken out with `regexp_extract`, so a reply can be joined with the post it answers on `(user_did, rkey)`.
+
+`createdAt` comes in several formats (with or without milliseconds, `Z` or `+00:00`). `to_timestamp` without a pattern parses all of them; on 2026-12-18 no value failed.
+
+The JSON schema is inferred from the data. If a day has no post with a given field, for example no `recordWithMedia` embed at all, `embed.media` does not exist in that day's schema and the job fails. An explicit schema would remove this risk.
 
 ## aggregate_posts_by_language.py
 
